@@ -1,11 +1,13 @@
 package nl.wordup.backend.service;
 
 import nl.wordup.backend.dto.LoginRequest;
+import nl.wordup.backend.dto.LoginResponse;
 import nl.wordup.backend.dto.RegisterRequest;
 import nl.wordup.backend.dto.UserResponse;
 import nl.wordup.backend.model.Role;
 import nl.wordup.backend.model.User;
 import nl.wordup.backend.repository.UserRepository;
+import nl.wordup.backend.security.JwtService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -16,10 +18,12 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JwtService jwtService;
 
-    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.jwtService = jwtService;
     }
 
     public UserResponse register(RegisterRequest req) {
@@ -45,14 +49,14 @@ public class AuthService {
         return toResponse(user);
     }
 
-    public UserResponse login(LoginRequest req) {
+    public LoginResponse login(LoginRequest req) {
         User user = userRepository.findByEmail(req.email())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Onjuiste inloggegevens"));
 
         if (!passwordEncoder.matches(req.password(), user.getPasswordHash())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Onjuiste inloggegevens");
         }
-        return toResponse(user);
+        return new LoginResponse(jwtService.createToken(user), toResponse(user));
     }
 
     private UserResponse toResponse(User user) {
