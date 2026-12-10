@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -48,6 +49,21 @@ class AuthIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json(username, email, PASSWORD)))
                 .andExpect(status().isCreated());
+    }
+
+    private String loginEnGeefToken(String email) throws Exception {
+        String antwoord = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson(email, PASSWORD)))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        return new com.fasterxml.jackson.databind.ObjectMapper()
+                .readTree(antwoord)
+                .get("token")
+                .asText();
     }
 
 
@@ -113,5 +129,65 @@ class AuthIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.token").isNotEmpty())
                 .andExpect(jsonPath("$.user.email").value(email));
+    }
+
+    @Test
+    void inloggen_metFoutWachtwoord_geeft401() throws Exception {
+        String id = uniek();
+        String email = "fout" + id + "@test.nl";
+        registreer("fout" + id, email);
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson(email, "verkeerdwachtwoord")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void inloggen_metOnbekendEmail_geeft401() throws Exception {
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson("bestaatniet" + uniek() + "@test.nl", PASSWORD)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // ---------- US-02: toegang en rollen ----------
+
+    @Test
+    void beschermdPad_zonderToken_geeft401() throws Exception {
+        mockMvc.perform(get("/api/test-beschermd"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void beschermdPad_metGeldigToken_komtDoorDeBeveiliging() throws Exception {
+        String id = uniek();
+        String email = "token" + id + "@test.nl";
+        registreer("token" + id, email);
+        String token = loginEnGeefToken(email);
+
+        // Pad bestaat niet, dus 404. Belangrijk: geen 401 of 403.
+        mockMvc.perform(get("/api/test-beschermd")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void beschermdPad_metVervalstToken_geeft401() throws Exception {
+        mockMvc.perform(get("/api/test-beschermd")
+                        .header("Authorization", "Bearer dit.is.nep"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void adminPad_alsGewoneGebruiker_geeft403() throws Exception {
+        String id = uniek();
+        String email = "student" + id + "@test.nl";
+        registreer("student" + id, email);
+        String token = loginEnGeefToken(email);
+
+        mockMvc.perform(get("/api/admin/iets")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden());
     }
 }
